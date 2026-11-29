@@ -1,5 +1,11 @@
 # Agent instructions
 
+## Reviewed portfolio pillars
+
+Use Athena’s [Portfolio Pillars](https://github.com/Herbertofury/Athena/blob/main/guidance/PORTFOLIO_PILLARS.md) to route the current task. The [common invariants](https://github.com/Herbertofury/Athena/blob/main/guidance/PRODUCT_INVARIANTS.md), all five independent experience checks (Usability, Usefulness, Interactability, Helpfulness, Instant Access), and relevant domain rules apply; keep this repo’s existing policies and pinned snapshots. Read only affected standards at task start and verify the real affected path at closeout, not on every command.
+
+**Local proof:** Native media app: confirm supported preview/open paths, local asset safety, rapid cold and warm interaction and tested platform compatibility.
+
 <!-- BEGIN OWNER STORAGE GOVERNANCE v1 -->
 ## Mandatory development storage governance and task closeout (owner policy v1)
 
