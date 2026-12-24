@@ -229,7 +229,7 @@ fn load(
     let mut has_alpha = Vec::new();
     let mut stage = "bounded_text";
     let (content, resident_bytes) = match payload {
-        PreviewPayload::Frames { frames } => {
+        PreviewPayload::Frames { frames, source: _ } => {
             stage = "decoded_preview_frames";
             has_alpha = frames
                 .iter()

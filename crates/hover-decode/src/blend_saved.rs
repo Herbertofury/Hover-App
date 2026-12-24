@@ -56,7 +56,7 @@ fn payload(bytes: &[u8], start: usize, len: usize, limits: DecodeLimits) -> Opti
     let data = get(bytes, start + 8, expected)?;
     let mut pixels_bgra = Vec::with_capacity(expected);
     for row in data.rchunks_exact(stride as usize) {
-        for texel in row.chunks_exact(4) {
+        for texel in row.as_chunks::<4>().0 {
             pixels_bgra.extend_from_slice(&[texel[2], texel[1], texel[0], texel[3]]);
         }
     }
