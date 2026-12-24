@@ -88,6 +88,20 @@ try{
     Move-Item -LiteralPath $renamed -Destination $b;$null=Control 'reload';$state=(Invoke-App @{command='wait'}).comparison
     Assert ($state.panes[1].phase -eq 'ready' -and $state.panes[1].zoom.pan_x -eq 35) 'Retry after missing-file error restores the last good comparison view'
     $state=Control 'resize' @{width=600;height=700};Assert ($state.client_width -lt 700 -and @($state.panes|Where-Object {$_.body.bottom -le $_.body.top}).Count -eq 0) 'Compact native layout wraps controls and retains positive content viewports'
+    # An explicit fit-axis selection must follow the real native content
+    # viewport when resized. Keep the unlinked other pane's pixel scale.
+    Assert (-not $state.linked) 'Fit-axis resize fixture uses independent native panes'
+    $active=[int]$state.active_pane;$other=1-$active;$otherScale=$state.panes[$other].zoom.scale
+    $state=Control 'zoom' @{mode='fit_width'};$before=$state.panes[$active].zoom
+    Assert ([Math]::Abs($before.scale-$before.viewport_width/$before.width) -lt 0.002) 'Native comparison Fit Width matches current content width'
+    $state=Control 'resize' @{width=900;height=700};$after=$state.panes[$active].zoom
+    Assert ($after.viewport_width -ne $before.viewport_width -and [Math]::Abs($after.scale-$after.viewport_width/$after.width) -lt 0.002) 'Fit Width recomputes on actual native window resize'
+    $state=Control 'zoom' @{mode='fit_height'};$before=$state.panes[$active].zoom
+    Assert ([Math]::Abs($before.scale-$before.viewport_height/$before.height) -lt 0.002) 'Native comparison Fit Height matches current content height'
+    $state=Control 'resize' @{width=900;height=500};$after=$state.panes[$active].zoom
+    Assert ($after.viewport_height -ne $before.viewport_height -and [Math]::Abs($after.scale-$after.viewport_height/$after.height) -lt 0.002) 'Fit Height recomputes on actual native window resize'
+    Assert ([Math]::Abs($state.panes[$other].zoom.scale-$otherScale) -lt 0.002) 'Unlinked native-scale pane remains unchanged across fit-axis resizes'
+    $null=Control 'resize' @{width=600;height=700}
     $state=Compare-Files @($a,$c)
     Assert ($state.pair.changed_pixels -eq 0 -and $state.pair.byte_scan.changed_positions -eq 1) 'Matching decoded pixels are distinguished from differing file bytes'
     $state=Compare-Files @($a,$large)
