@@ -377,9 +377,7 @@ fn decode_snapshot(
         MEMORY_LIMIT,
         move |mut input, mut output| {
             input.write_all(REQUEST_MAGIC).map_err(|e| e.to_string())?;
-            input
-                .write_all(&[kind])
-                .map_err(|e| e.to_string())?;
+            input.write_all(&[kind]).map_err(|e| e.to_string())?;
             input
                 .write_all(&width.to_le_bytes())
                 .map_err(|e| e.to_string())?;

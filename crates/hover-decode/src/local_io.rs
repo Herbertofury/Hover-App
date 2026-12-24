@@ -125,7 +125,8 @@ pub fn read_local_prefix(
     if cancellation.is_cancelled() {
         return Err(DecodeError::Cancelled);
     }
-    let mut file = open_preview_file(path).map_err(|error| DecodeError::Source(error.to_string()))?;
+    let mut file =
+        open_preview_file(path).map_err(|error| DecodeError::Source(error.to_string()))?;
     let before = file.metadata().map_err(|_| DecodeError::NotReadable)?;
     if !before.is_file() {
         return Err(DecodeError::NotReadable);
@@ -138,7 +139,9 @@ pub fn read_local_prefix(
             return Err(DecodeError::Cancelled);
         }
         let available = left.min(buffer.len());
-        let count = file.read(&mut buffer[..available]).map_err(|_| DecodeError::NotReadable)?;
+        let count = file
+            .read(&mut buffer[..available])
+            .map_err(|_| DecodeError::NotReadable)?;
         if count == 0 {
             return Err(DecodeError::SourceChanged);
         }

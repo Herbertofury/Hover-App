@@ -23,8 +23,12 @@ fn version_is_digits(bytes: &[u8]) -> bool {
 
 fn block_layout(bytes: &[u8]) -> Option<(usize, usize, usize, usize)> {
     match bytes.get(7..9)? {
-        b"-v" if version_is_digits(bytes.get(9..12)?) && bytes.get(9..12)? >= &b"250"[..] => Some((12, 24, 4, 4)),
-        b"_v" if version_is_digits(bytes.get(9..12)?) && bytes.get(9..12)? >= &b"250"[..] => Some((12, 20, 4, 4)),
+        b"-v" if version_is_digits(bytes.get(9..12)?) && bytes.get(9..12)? >= &b"250"[..] => {
+            Some((12, 24, 4, 4))
+        }
+        b"_v" if version_is_digits(bytes.get(9..12)?) && bytes.get(9..12)? >= &b"250"[..] => {
+            Some((12, 20, 4, 4))
+        }
         b"17" if bytes.get(9..13)? == b"-01v" && version_is_digits(bytes.get(13..17)?) => {
             Some((17, 32, 16, 8))
         }
@@ -146,11 +150,20 @@ mod tests {
     fn distinguishes_no_image_unsupported_and_invalid_metadata() {
         let header = b"BLENDER17-01v0503";
         let mut data = fixture(header, (32, 16, 8), b"DATA");
-        assert!(matches!(inspect(&data, DecodeLimits::default()), SavedPreview::NoSavedImage));
+        assert!(matches!(
+            inspect(&data, DecodeLimits::default()),
+            SavedPreview::NoSavedImage
+        ));
         data[17..21].copy_from_slice(b"TEST");
         data.pop();
-        assert!(matches!(inspect(&data, DecodeLimits::default()), SavedPreview::InvalidMetadata));
-        assert!(matches!(inspect(b"\x1f\x8b", DecodeLimits::default()), SavedPreview::UnsupportedContainer));
+        assert!(matches!(
+            inspect(&data, DecodeLimits::default()),
+            SavedPreview::InvalidMetadata
+        ));
+        assert!(matches!(
+            inspect(b"\x1f\x8b", DecodeLimits::default()),
+            SavedPreview::UnsupportedContainer
+        ));
     }
 
     #[test]
@@ -158,8 +171,14 @@ mod tests {
         let header = b"BLENDER-v405";
         let mut data = fixture(header, (24, 4, 4), b"REND");
         data.extend_from_slice(&fixture(header, (24, 4, 4), b"TEST")[header.len()..]);
-        assert!(matches!(inspect(&data, DecodeLimits::default()), SavedPreview::Image(_)));
+        assert!(matches!(
+            inspect(&data, DecodeLimits::default()),
+            SavedPreview::Image(_)
+        ));
         data[header.len()..header.len() + 4].copy_from_slice(b"DATA");
-        assert!(matches!(inspect(&data, DecodeLimits::default()), SavedPreview::NoSavedImage));
+        assert!(matches!(
+            inspect(&data, DecodeLimits::default()),
+            SavedPreview::NoSavedImage
+        ));
     }
 }
