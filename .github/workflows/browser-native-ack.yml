@@ -1,0 +1,51 @@
+name: Browser native host acknowledgement
+on:
+  pull_request:
+    paths:
+      - 'browser-extension/**'
+      - 'crates/hover-browser-host/**'
+      - 'Cargo.lock'
+      - 'tests/browser/native_ack_windows.py'
+      - '.github/workflows/browser-native-ack.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'browser-extension/**'
+      - 'crates/hover-browser-host/**'
+      - 'Cargo.lock'
+      - 'tests/browser/native_ack_windows.py'
+      - '.github/workflows/browser-native-ack.yml'
+permissions:
+  contents: read
+jobs:
+  disposable-native-ack:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/hover-native-ack-browser
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build exact native host
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.99.0 --profile minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +1.99.0 build --release --locked -p hover-browser-host
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install pinned disposable Chromium test runtime
+        shell: pwsh
+        run: |
+          python -m venv "$env:RUNNER_TEMP\hover-native-ack-python"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $python = "$env:RUNNER_TEMP\hover-native-ack-python\Scripts\python.exe"
+          & $python -m pip install --disable-pip-version-check playwright==1.62.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -m playwright install chromium
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Actual browser acknowledgement, frame boundary, origin and cleanup
+        shell: pwsh
+        run: |
+          & "$env:RUNNER_TEMP\hover-native-ack-python\Scripts\python.exe" tests/browser/native_ack_windows.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
