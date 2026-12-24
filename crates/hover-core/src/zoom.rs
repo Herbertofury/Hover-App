@@ -73,9 +73,14 @@ impl ZoomState {
     pub fn set_viewport(&mut self, viewport_size: Size, config: ZoomConfig) {
         self.viewport_size = viewport_size;
         self.fit_scale = fit_all_scale(self.image_size, viewport_size);
-        if matches!(self.mode, ScaleMode::FitAll) {
-            self.scale = self.fit_scale;
-        }
+        // Explicit fit modes follow the viewport. Native/custom retain the
+        // selected pixel scale across resizes and compatible reloads.
+        self.scale = match self.mode {
+            ScaleMode::FitAll => self.fit_scale,
+            ScaleMode::FitWidth => fit_width_scale(self.image_size, viewport_size),
+            ScaleMode::FitHeight => fit_height_scale(self.image_size, viewport_size),
+            ScaleMode::Native | ScaleMode::Custom => self.scale,
+        };
         self.clamp(config);
     }
 
@@ -83,8 +88,8 @@ impl ZoomState {
         self.mode = mode;
         self.scale = match mode {
             ScaleMode::FitAll => self.fit_scale,
-            ScaleMode::FitWidth => self.viewport_size.width / self.image_size.width,
-            ScaleMode::FitHeight => self.viewport_size.height / self.image_size.height,
+            ScaleMode::FitWidth => fit_width_scale(self.image_size, self.viewport_size),
+            ScaleMode::FitHeight => fit_height_scale(self.image_size, self.viewport_size),
             ScaleMode::Native => 1.0,
             ScaleMode::Custom => self.scale,
         };
@@ -258,6 +263,40 @@ mod tests {
         assert!((fit_all_scale(image, viewport) - 0.25).abs() < 0.001);
         assert!((fit_width_scale(image, viewport) - 0.25).abs() < 0.001);
         assert!((fit_height_scale(image, viewport) - 0.5).abs() < 0.001);
+    }
+
+    #[test]
+    fn explicit_fit_modes_follow_viewport_resizes_without_changing_other_modes() {
+        let config = ZoomConfig::default();
+        let image = Size::new(1000.0, 800.0);
+        let start = Size::new(500.0, 400.0);
+        let resized = Size::new(750.0, 240.0);
+        let mut zoom = ZoomState::new(image, start, config);
+        zoom.set_mode(ScaleMode::FitWidth, config);
+        assert_eq!(zoom.scale, 0.5);
+        zoom.set_viewport(resized, config);
+        assert_eq!(zoom.scale, 0.75);
+        assert_eq!(zoom.mode, ScaleMode::FitWidth);
+        assert_eq!(zoom.pan_x, 0.0);
+
+        zoom.set_viewport(start, config);
+        zoom.set_mode(ScaleMode::FitHeight, config);
+        assert_eq!(zoom.scale, 0.5);
+        zoom.set_viewport(resized, config);
+        assert!((zoom.scale - 0.3).abs() < 0.0001);
+        assert_eq!(zoom.mode, ScaleMode::FitHeight);
+        assert_eq!(zoom.pan_y, 0.0);
+
+        zoom.set_mode(ScaleMode::FitAll, config);
+        zoom.set_viewport(start, config);
+        assert_eq!(zoom.scale, 0.5);
+        zoom.set_mode(ScaleMode::Native, config);
+        zoom.set_viewport(resized, config);
+        assert_eq!(zoom.scale, 1.0);
+        zoom.scale = 1.25;
+        zoom.set_mode(ScaleMode::Custom, config);
+        zoom.set_viewport(start, config);
+        assert_eq!(zoom.scale, 1.25);
     }
 
     #[test]
