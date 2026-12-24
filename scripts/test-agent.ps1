@@ -266,11 +266,14 @@ try {
     $blendCapture = Join-Path $runDirectory 'saved-blender-preview.bmp'
     $null = Invoke-Hover @{command='capture';path=$blendCapture}
     $blendPixels = [IO.File]::ReadAllBytes($blendCapture)
+    Assert-That ($blendPixels.Length -gt 54 -and $blendPixels[0] -eq 66 -and $blendPixels[1] -eq 77 -and [BitConverter]::ToUInt16($blendPixels,28) -eq 32 -and [BitConverter]::ToUInt32($blendPixels,10) -eq 54) 'Saved Blender capture has a valid 32-bit BMP header'
+    # The fixture is RGBA; the decoded frame and 32-bit BI_RGB capture are BGR(A).
     $firstColor = 0; $secondColor = 0
     for ($p=54; $p -lt $blendPixels.Length; $p+=4) {
-        if ($blendPixels[$p] -eq 229 -and $blendPixels[$p+1] -eq 57 -and $blendPixels[$p+2] -eq 19) { $firstColor++ }
-        if ($blendPixels[$p] -eq 11 -and $blendPixels[$p+1] -eq 57 -and $blendPixels[$p+2] -eq 241) { $secondColor++ }
+        if ($blendPixels[$p] -eq 19 -and $blendPixels[$p+1] -eq 57 -and $blendPixels[$p+2] -eq 229) { $firstColor++ }
+        if ($blendPixels[$p] -eq 241 -and $blendPixels[$p+1] -eq 57 -and $blendPixels[$p+2] -eq 11) { $secondColor++ }
     }
+    Write-Host "Saved Blender synthetic native BGR pixel counts: first=$firstColor second=$secondColor"
     Assert-That ($firstColor -gt 0 -and $secondColor -gt 0) 'Native Blender image painter retains both source colors'
     $null = Invoke-Hover @{command='open';path=$blankPath}
     $blankState = Invoke-Hover @{command='wait'}
