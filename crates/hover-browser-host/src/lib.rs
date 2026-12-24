@@ -1,4 +1,9 @@
+use serde::Deserialize;
+use serde::de::{self, MapAccess, Visitor};
+use std::fmt;
 use std::io::{self, Read, Write};
+
+const MAX_NATIVE_MESSAGE_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NativeMessage {
@@ -34,65 +39,96 @@ pub fn validate_remote_url(url: &str) -> Result<(), UrlValidationError> {
     Ok(())
 }
 
+// Decode the exact wire object, rather than searching substrings (including
+// duplicate/nested fields or bytes outside a JSON value).
+struct WireMessage(NativeMessage);
+
+impl<'de> Deserialize<'de> for WireMessage {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct MessageVisitor;
+
+        impl<'de> Visitor<'de> for MessageVisitor {
+            type Value = WireMessage;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a Hover native message object")
+            }
+
+            fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
+                let mut kind: Option<String> = None;
+                let mut url: Option<String> = None;
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "type" => {
+                            if kind.is_some() {
+                                return Err(de::Error::duplicate_field("type"));
+                            }
+                            kind = Some(map.next_value()?);
+                        }
+                        "url" => {
+                            if url.is_some() {
+                                return Err(de::Error::duplicate_field("url"));
+                            }
+                            url = Some(map.next_value()?);
+                        }
+                        _ => return Err(de::Error::unknown_field(&key, &["type", "url"])),
+                    }
+                }
+                match (kind.as_deref(), url) {
+                    (Some("hover"), Some(url)) => Ok(WireMessage(NativeMessage::Hover { url })),
+                    (Some("exit"), None) => Ok(WireMessage(NativeMessage::Exit)),
+                    _ => Err(de::Error::custom("unsupported native message envelope")),
+                }
+            }
+        }
+
+        deserializer.deserialize_map(MessageVisitor)
+    }
+}
+
 pub fn parse_message(payload: &str) -> NativeMessage {
-    if payload.contains("\"type\":\"exit\"") || payload.contains("\"type\": \"exit\"") {
-        return NativeMessage::Exit;
-    }
-    if !(payload.contains("\"type\":\"hover\"") || payload.contains("\"type\": \"hover\"")) {
-        return NativeMessage::Unknown;
-    }
-    if let Some(url) = extract_json_string(payload, "url") {
-        NativeMessage::Hover { url }
-    } else {
-        NativeMessage::Unknown
-    }
+    serde_json::from_str::<WireMessage>(payload)
+        .map(|wire| wire.0)
+        .unwrap_or(NativeMessage::Unknown)
 }
 
 pub fn read_native_message<R: Read>(mut reader: R) -> io::Result<Option<NativeMessage>> {
     let mut len_bytes = [0u8; 4];
-    match reader.read_exact(&mut len_bytes) {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
-        Err(error) => return Err(error),
+    let read = loop {
+        match reader.read(&mut len_bytes) {
+            Ok(count) => break count,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    };
+    if read == 0 {
+        // Only EOF before the first length byte is a normal disconnect.
+        return Ok(None);
     }
+    reader.read_exact(&mut len_bytes[read..])?;
     let len = u32::from_le_bytes(len_bytes) as usize;
-    if len == 0 || len > 1024 * 1024 {
-        return Ok(Some(NativeMessage::Unknown));
+    if len == 0 || len > MAX_NATIVE_MESSAGE_BYTES {
+        // The framing boundary is now untrusted. Close rather than treating
+        // bytes of the oversized payload as another message's length prefix.
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid native message length",
+        ));
     }
     let mut payload = vec![0u8; len];
     reader.read_exact(&mut payload)?;
-    let text = String::from_utf8_lossy(&payload);
-    Ok(Some(parse_message(&text)))
+    // This bounded frame has been consumed, so a rejected payload can recover
+    // at the next frame without synthesizing replacement characters in URLs.
+    let message = std::str::from_utf8(&payload)
+        .map(parse_message)
+        .unwrap_or(NativeMessage::Unknown);
+    Ok(Some(message))
 }
 
 pub fn write_native_message<W: Write>(mut writer: W, payload: &[u8]) -> io::Result<()> {
     let len = payload.len() as u32;
     writer.write_all(&len.to_le_bytes())?;
     writer.write_all(payload)
-}
-
-fn extract_json_string(payload: &str, key: &str) -> Option<String> {
-    let needle = format!("\"{}\"", key);
-    let start = payload.find(&needle)? + needle.len();
-    let after_key = &payload[start..];
-    let colon = after_key.find(':')?;
-    let after_colon = after_key[colon + 1..].trim_start();
-    let rest = after_colon.strip_prefix('"')?;
-    let mut value = String::new();
-    let mut escaped = false;
-    for ch in rest.chars() {
-        if escaped {
-            value.push(ch);
-            escaped = false;
-        } else if ch == '\\' {
-            escaped = true;
-        } else if ch == '"' {
-            return Some(value);
-        } else {
-            value.push(ch);
-        }
-    }
-    None
 }
 
 #[cfg(test)]
@@ -111,6 +147,91 @@ mod tests {
             validate_remote_url("https://user:pass@example.com/a.png"),
             Err(UrlValidationError::ContainsCredentials)
         );
+    }
+
+    #[test]
+    fn strict_wire_preserves_decoded_strings_and_rejects_ambiguous_requests() {
+        assert_eq!(
+            parse_message(r#" { "url": "https://example.invalid/a?x=\u0026", "type" : "hover" } "#),
+            NativeMessage::Hover {
+                url: "https://example.invalid/a?x=&".to_string()
+            }
+        );
+        assert_eq!(parse_message(r#"{"type":"exit"}"#), NativeMessage::Exit);
+        for bad in [
+            r#"{"type":"hover","url":"https://example.invalid/a"} trailing"#,
+            r#"{"type":"hover","type":"exit","url":"https://example.invalid/a"}"#,
+            r#"{"type":"hover","url":"https://example.invalid/a","u\u0072l":"https://example.invalid/b"}"#,
+            r#"{"type":"hover","url":null}"#,
+            r#"{"type":"hover","url":42}"#,
+            r#"{"type":"hover","url":"https://example.invalid/a","extra":true}"#,
+            r#"{"type":"exit","url":"https://example.invalid/a"}"#,
+            r#"{"nested":{"type":"hover","url":"https://example.invalid/a"}}"#,
+            r#"["type","hover"]"#,
+        ] {
+            assert_eq!(parse_message(bad), NativeMessage::Unknown, "{bad}");
+        }
+    }
+
+    #[test]
+    fn framing_distinguishes_clean_eof_from_partial_length_and_payload() {
+        assert_eq!(read_native_message(&[][..]).unwrap(), None);
+        for length in 1..4 {
+            assert_eq!(
+                read_native_message(&[0u8; 3][..length]).unwrap_err().kind(),
+                io::ErrorKind::UnexpectedEof
+            );
+        }
+        let mut truncated = 5u32.to_le_bytes().to_vec();
+        truncated.extend_from_slice(b"abc");
+        assert_eq!(
+            read_native_message(truncated.as_slice())
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        for length in [0, MAX_NATIVE_MESSAGE_BYTES as u32 + 1] {
+            let mut frame = length.to_le_bytes().to_vec();
+            write_native_message(&mut frame, br#"{"type":"exit"}"#).unwrap();
+            let mut input = io::Cursor::new(frame);
+            assert_eq!(
+                read_native_message(&mut input).unwrap_err().kind(),
+                io::ErrorKind::InvalidData
+            );
+            assert_eq!(input.position(), 4);
+        }
+    }
+
+    #[test]
+    fn rejected_bounded_payloads_recover_on_the_next_frame() {
+        let mut bytes = Vec::new();
+        write_native_message(&mut bytes, b"not JSON").unwrap();
+        write_native_message(
+            &mut bytes,
+            b"{\"type\":\"hover\",\"url\":\"https://example.invalid/\xff\"}",
+        )
+        .unwrap();
+        write_native_message(
+            &mut bytes,
+            br#"{"type":"hover","url":"https://example.invalid/a"}"#,
+        )
+        .unwrap();
+        let mut input = io::Cursor::new(bytes);
+        assert_eq!(
+            read_native_message(&mut input).unwrap(),
+            Some(NativeMessage::Unknown)
+        );
+        assert_eq!(
+            read_native_message(&mut input).unwrap(),
+            Some(NativeMessage::Unknown)
+        );
+        assert_eq!(
+            read_native_message(&mut input).unwrap(),
+            Some(NativeMessage::Hover {
+                url: "https://example.invalid/a".to_string()
+            })
+        );
+        assert_eq!(read_native_message(&mut input).unwrap(), None);
     }
 
     #[test]
