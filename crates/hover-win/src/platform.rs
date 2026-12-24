@@ -2644,6 +2644,19 @@ unsafe fn configure_overlay_for_panel(hwnd: HWND) {
     SetLayeredWindowAttributes(hwnd, 0, 245, LWA_ALPHA);
 }
 
+fn decode_saved_blender_thumbnail(
+    path: &Path,
+    token: &CancellationToken,
+) -> Result<Vec<DecodedFrame>, String> {
+    let bytes = hover_decode::local_io::read_local_prefix(
+        path,
+        hover_decode::blend_saved::PREFIX_BYTES,
+        token,
+    )
+    .map_err(|error| error.to_string())?;
+    crate::decoder_process::decode_snapshot(bytes, 2, 512, 512, token)
+}
+
 fn build_preview_payload(
     path: &Path,
     token: &CancellationToken,
@@ -2708,7 +2721,7 @@ fn build_preview_payload(
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("blend"))
     {
-        return match crate::decoder_process::decode_blend_saved(path, token) {
+        return match decode_saved_blender_thumbnail(path, token) {
             Ok(frames) => Ok(PreviewPayload::Frames {
                 frames: frames.into_iter().map(frame_from_decoded_frame).collect(),
                 source: "Saved Blender preview",

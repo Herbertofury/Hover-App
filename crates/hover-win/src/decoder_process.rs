@@ -350,20 +350,7 @@ pub(crate) fn decode_file(
     decode_snapshot(bytes, u8::from(animated), width, height, token)
 }
 
-pub(crate) fn decode_blend_saved(
-    path: &Path,
-    token: &CancellationToken,
-) -> Result<Vec<DecodedFrame>, String> {
-    let bytes = hover_decode::local_io::read_local_prefix(
-        path,
-        hover_decode::blend_saved::PREFIX_BYTES,
-        token,
-    )
-    .map_err(|error| error.to_string())?;
-    decode_snapshot(bytes, 2, 512, 512, token)
-}
-
-fn decode_snapshot(
+pub(crate) fn decode_snapshot(
     bytes: Vec<u8>,
     kind: u8,
     width: u32,
