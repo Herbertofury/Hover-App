@@ -185,7 +185,9 @@ mod tests {
         let mut truncated = 5u32.to_le_bytes().to_vec();
         truncated.extend_from_slice(b"abc");
         assert_eq!(
-            read_native_message(truncated.as_slice()).unwrap_err().kind(),
+            read_native_message(truncated.as_slice())
+                .unwrap_err()
+                .kind(),
             io::ErrorKind::UnexpectedEof
         );
         for length in [0, MAX_NATIVE_MESSAGE_BYTES as u32 + 1] {
@@ -209,8 +211,11 @@ mod tests {
             b"{\"type\":\"hover\",\"url\":\"https://example.invalid/\xff\"}",
         )
         .unwrap();
-        write_native_message(&mut bytes, br#"{"type":"hover","url":"https://example.invalid/a"}"#)
-            .unwrap();
+        write_native_message(
+            &mut bytes,
+            br#"{"type":"hover","url":"https://example.invalid/a"}"#,
+        )
+        .unwrap();
         let mut input = io::Cursor::new(bytes);
         assert_eq!(
             read_native_message(&mut input).unwrap(),
