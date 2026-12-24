@@ -1,0 +1,19 @@
+name: Browser companion lifecycle
+on:
+  push:
+    paths: ['browser-extension/content.js', 'tests/browser/content.test.cjs', '.github/workflows/browser-extension.yml']
+  pull_request:
+    paths: ['browser-extension/content.js', 'tests/browser/content.test.cjs', '.github/workflows/browser-extension.yml']
+permissions:
+  contents: read
+jobs:
+  content-script:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24.19.0
+      - run: node --test tests/browser/content.test.cjs
